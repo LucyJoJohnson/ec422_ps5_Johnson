@@ -177,7 +177,7 @@ xgb_grid
 best <- xgb_grid[1, ]
 # The code given 12 combinations of tuning parameters. The one that is chosen is the first combination in the list because it has the lowest RMSE. Depth 2, eta .3, 100 rounds. Deeper trees do worse than shallow ones. 
 
-# The Horse Race
+# 3.3 The Horse Race
 test_dates <- elec$Date[year(elec$Date) == 2014]
 refit_dates <- test_dates[seq(1, length(test_dates), by = 28)]
 
@@ -284,7 +284,7 @@ rec_fc_12 <- rec_race(12)
 saveRDS(rec_fc_3, "results/rec_fc_3.rds")
 saveRDS(rec_fc_12, "results/rec_fc_12.rds")
 
-# Brier Scores and AUC
+# 4.3 Brier Scores and AUC
 score <- function(fc) {
   fc |>
     pivot_longer(bench:forest, names_to = "Model", values_to = "p") |>
