@@ -248,3 +248,77 @@ write_csv(rec_raw, "data/recession_data.csv")
 rec_raw <- read_csv("data/recession_data.csv", show_col_types = FALSE)
 
 # 4.2 The Horse Race at Horizon H
+rec_race <- function(h) {
+  d <- rec_raw |>
+    mutate(term = GS10 - TB3MS,                    # term spread
+           dunemp = UNRATE - lag(UNRATE, 3),       # 3-month change in unemployment
+           rec_h = lead(USREC, h)) |>              # recession h months later
+    filter(date >= as.Date("1954-01-01"),
+           date <= as.Date("2024-12-01") - months(h))
+  first <- which(d$date == as.Date("1979-12-01"))
+  out <- NULL
+  for (o in first:nrow(d)) {
+    train <- d[1:(o - h), ]                        # outcomes known by month o
+    m_term <- glm(rec_h ~ term, family = binomial, data = train)
+    m_unemp <- glm(rec_h ~ dunemp, family = binomial, data = train)
+    m_both <- glm(rec_h ~ term + dunemp, family = binomial, data = train)
+    m_rf <- ranger(factor(rec_h) ~ term + dunemp, data = train,
+                   probability = TRUE, num.trees = 500)
+    out <- bind_rows(out, tibble(
+      origin = d$date[o],
+      target = d$date[o] + months(h),
+      y = d$rec_h[o],
+      bench = mean(train$rec_h),
+      logit_term = predict(m_term, d[o, ], type = "response"),
+      logit_unemp = predict(m_unemp, d[o, ], type = "response"),
+      logit_both = predict(m_both, d[o, ], type = "response"),
+      forest = predict(m_rf, d[o, ])$predictions[, "1"]))
+  }
+  out
+}
+
+set.seed(422)
+rec_fc_3 <- rec_race(3)
+set.seed(422)
+rec_fc_12 <- rec_race(12)
+saveRDS(rec_fc_3, "results/rec_fc_3.rds")
+saveRDS(rec_fc_12, "results/rec_fc_12.rds")
+
+# Brier Scores and AUC
+score <- function(fc) {
+  fc |>
+    pivot_longer(bench:forest, names_to = "Model", values_to = "p") |>
+    group_by(Model) |>
+    summarise(Brier = mean((y - p)^2),
+              AUC = as.numeric(auc(y, p, quiet = TRUE)))
+}
+score(rec_fc_3)
+score(rec_fc_12)
+# The predictor that works best for h = 3 is the logit unemployment model, and the predictor that works best for h = 12 is the logit_term model. Neither of them beat the benchmark at both horizons. Unemployment is a great predictor 3 months before a recession but too far off 12 months before. Term spread has a delay because of economic policy and therefore can be used 12 months in advance; 3 months in advance the term spread could not reflect in time the coming of a recession.
+# In h = 3, the random forest is not the best model compared to the logits, but it is also not the worst. In h = 12, same thing. A flexible model might suffer because there are so few recessions and so many months, so a lot of predictors in a flexible model do not need to take into account so few recessions to predict a recession. There will be too many predictions of a recession.
+
+# 4.4 A Closer Look at the Short Horizon
+rec_fc_3 |>
+  ggplot(aes(target)) +
+  geom_area(aes(y = y), fill = "grey85") +
+  geom_line(aes(y = logit_unemp), color = "#D55E00") +
+  labs(title = "Probability of Recession in Three Months, Logit with Unemployment Change",
+       x = "Month being forecast", y = "Probability") +
+  theme_minimal()
+# These forecasts do not give a warning, instead the predictions rise while a recession is already underway. This shows that a policymaker will not know whether or not a recession is coming, and therefore will not be able to prepare in time for a recession until it is already underway.
+
+roc_3 <- roc(rec_fc_3$y, rec_fc_3$logit_unemp, quiet = TRUE)
+plot(roc_3, legacy.axes = TRUE)
+
+rec_fc_3 |>
+  mutate(bin = cut(logit_unemp, c(0, 0.1, 0.2, 0.4, 1))) |>
+  group_by(bin) |>
+  summarise(months = n(),
+            avg_forecast = mean(logit_unemp),
+            share_recession = mean(y))
+# None of the forecasts are extremely accurate, however, they are better in the middle two months than the most months and the least. The 255 and the 24 are two high, and the 212 and the 47 are too low.
+
+rec_fc_3 |>
+  summarise(TPR = mean(logit_unemp[y == 1] > 0.25),
+            FPR = mean(logit_unemp[y == 0] > 0.25))
+# .491: of the months that are actually recessions, the model predicts 49% of them accurately. 0.058: of the months that are not recessions, the model predicts 5.8% of them will be recessions. If a missed recession is much more costly, the manufacturer must lower the threshold in order to cut back more production plans just in case there is a real recession. 
