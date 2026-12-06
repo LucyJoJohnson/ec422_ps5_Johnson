@@ -237,4 +237,14 @@ elec_accuracy(elec_fc2)
 # The TempLag feature do help the models by decreasing both their RMSE's and MAE's. The model that is the best overall is now the quadratic TempLag model. This tells me that the predictors in a model need to be good, or else the "fanciness" of the model will not matter if they are predicting based off of bad predictors. A lag in this sort of model, especially with the lag in AC demand, is an excellent feature of the model and a great predictor.
 
 # 4.1 The Data
+fredr_set_key("a235ebe540320bcb55df7cd2479e7294")
+ids <- c("USREC", "GS10", "TB3MS", "UNRATE")
+rec_raw <- map(ids, \(id) fredr(series_id = id) |>
+                 select(date, value) |>
+                 rename(!!id := value)) |>
+  reduce(inner_join, by = "date")
+write_csv(rec_raw, "data/recession_data.csv")
 
+rec_raw <- read_csv("data/recession_data.csv", show_col_types = FALSE)
+
+# 4.2 The Horse Race at Horizon H
